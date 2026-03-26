@@ -1,0 +1,85 @@
+services:
+  # Service 1 : ตัวแอป FastAPI ของเรา
+  web:
+    build: .
+    container_name: fastapi_app
+    command: uvicorn src:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"                     # เชื่อม Folder เครื่องเรากับ Docker (แก้ Code ปุ๊บ Docker Update ปั๊บ)
+    volumes:
+      - .:/app
+    environment:
+      # อย่าลืมใส่ DATABASE_URL เพื่อให้ FastAPI คุยกับ DB ได้นะครับ
+      - DATABASE_URL=${DATABASE_URL}
+    depends_on:
+      - db                              # รอให้ Database พร้อมก่อนค่อยเริ่มตัวแอป 
+      - redis                           # ✅ เพิ่ม dependency
+
+    networks:                           # 👉 ให้ container ตัวนี้ เข้าร่วม network ชื่อ app-network 
+                                        #... เหมือนกับว่า container ทุกตัวอยู่ใน LAN เดียวกัน ...
+                                        #... ดังนั้นจึงสามารถ คุยกันได้ผ่านชื่อ service
+      - app-network
+
+    restart: unless-stopped             #👉 ถ้าแอปพังหรือเครื่องรีสตาร์ท มันจะพยายามเริ่มใหม่เองครับ
+
+  # Service 2 : ฐานข้อมูล PostgreSQL
+  db:
+    image: postgres:15
+    container_name: postgres_db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data  # เก็บข้อมูลถาวรในเครื่องเรา
+    networks:
+      - app-network           
+
+    restart: unless-stopped             #👉 ถ้าแอปพังหรือเครื่องรีสตาร์ท มันจะพยายามเริ่มใหม่เองครับ
+
+# Service 3: pgAdmin (เพิ่มใหม่)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: pgadmin_container
+    ports: 
+      - "5050:80"                       # เข้าใช้งานที่ http://localhost:5050
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}                     # Email สำหรับ login
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}              # Password สำหรับ login
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin            # เก็บการตั้งค่า pgAdmin
+    depends_on:
+      - db
+    networks:
+      - app-network
+
+    restart: unless-stopped             #👉 ถ้าแอปพังหรือเครื่องรีสตาร์ท มันจะพยายามเริ่มใหม่เองครับ
+
+# Service 4: Redis (เพิ่มใหม่)
+  redis:
+    image: redis:7-alpine
+    container_name: redis_cache
+    ports:
+      - "6379:6379"
+    networks:
+      - app-network
+    restart: unless-stopped             #👉 ถ้าแอปพังหรือเครื่องรีสตาร์ท มันจะพยายามเริ่มใหม่เองครับ
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+#สร้าง Volume สำหรับเก็บข้อมูลฐานข้อมูลถาวร
+volumes:
+  postgres_data:
+  pgadmin_data:                                
+  redis_data:                                     # เพิ่ม Volume สำหรับ Redis
+
+# เพิ่ม Network เพื่อให้ services คุยกันได้
+networks:
+  app-network:                            #👉 สร้าง network ชื่อ app-network
+    driver: bridge                        #👉 bridge คือ network แบบ default ของ Docker ...
+                                          #... ✅ คุยกันได้
+                                          #... ✅ ใช้ชื่อ service แทน IP
+                                          #... ✅ ปลอดภัยกว่าเปิด port ทุกตัว
